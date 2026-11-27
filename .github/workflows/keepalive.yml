@@ -1,0 +1,17 @@
+name: Keep demo awake
+
+# Render's free plan sleeps after 15 idle minutes; a ping keeps the live demo responsive.
+# Override the URL with a repository variable API_URL if the service name changes.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 "${API_URL:-https://wealthlens-api.onrender.com}/health"
+        env:
+          API_URL: ${{ vars.API_URL }}

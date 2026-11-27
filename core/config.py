@@ -4,6 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
 
     # API
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Optional regex for extra origins, e.g. Vercel preview URLs: ^https://wealthlens[a-z0-9-]*\.vercel\.app$
+    cors_origin_regex: str | None = None
     rate_limit: str = "120/minute"
     ai_rate_limit: str = "15/minute"
 
@@ -36,6 +39,15 @@ class Settings(BaseSettings):
     # Monitoring
     sentry_dsn: str | None = None
     environment: str = "development"
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        """Hosts (Neon, Supabase, Render) hand out postgres:// URLs; SQLAlchemy needs the psycopg v3 driver name."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @property
     def cors_list(self) -> list[str]:

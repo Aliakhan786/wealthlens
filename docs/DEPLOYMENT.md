@@ -1,26 +1,63 @@
 # Deploying WealthLens (free tiers)
 
-| Piece | Service | Notes |
+| Piece | Service | Config in repo |
 |---|---|---|
-| Database | **Supabase** or **Neon** (Postgres) | Copy the connection string → `DATABASE_URL=postgresql+psycopg://...` (add `?sslmode=require`) |
-| Cache | **Upstash Redis** | `REDIS_URL=rediss://default:...@...upstash.io:6379` |
-| Backend | **Railway** or **Render** | Deploy from the repo root using the `Dockerfile`. Set env vars from `.env.example`. Health check path: `/health` |
-| Frontend | **Vercel** | Root directory `frontend`. Env: `NEXT_PUBLIC_API_URL=https://your-api.up.railway.app` |
-| Errors | **Sentry** | `SENTRY_DSN=...` on the backend |
-| Uptime | **UptimeRobot** | Monitor `https://your-api/health` every 5 min (also keeps free-tier dynos awake) |
+| Database | **Neon** Postgres (free, no expiry) — Supabase also works | none; paste the connection string into Render |
+| Backend | **Render** free web service (Docker, Singapore) | [`render.yaml`](../render.yaml), [`Dockerfile`](../Dockerfile) |
+| Frontend | **Vercel** (Next.js) | root directory `frontend`, env `NEXT_PUBLIC_API_URL` |
+| Keep-warm | GitHub Actions ping every 10 min | [`.github/workflows/keepalive.yml`](../.github/workflows/keepalive.yml) |
+| Optional | Upstash Redis (`REDIS_URL`), Sentry (`SENTRY_DSN`), `ANTHROPIC_API_KEY` | add under Render → Environment |
 
-## Steps
-1. Create the database. From your laptop, point `DATABASE_URL` at it and run `python -m pipeline seed` once, which loads 20 years of history from your machine. Then run `powerbi/views.sql` if you use Power BI.
-2. Deploy the backend with these env vars: `DATABASE_URL`, `REDIS_URL`, `ANTHROPIC_API_KEY`, `CORS_ORIGINS=https://your-app.vercel.app`, `SENTRY_DSN`, `ENVIRONMENT=production`, and `WEB_CONCURRENCY=1` (the scheduler runs in-process; for more instances, see ARCHITECTURE.md › Scaling).
-3. Deploy the frontend to Vercel with `NEXT_PUBLIC_API_URL`.
-4. Add the UptimeRobot monitor.
-5. **Measure for your resume:** run the load test against the deployed API from another machine:
-   ```bash
-   python -m tests.load.bench --host https://your-api.up.railway.app --users 500 --seconds 60
-   ```
-   (or `locust -f tests/load/locustfile.py --host ... --headless -u 500 -r 50 -t 1m` on macOS/Linux). The raised rate limit for this test is `RATE_LIMIT=100000/minute`; set it back afterwards.
+All three accounts can be created with **Sign in with GitHub**.
 
-> Free backend hosting sleeps when idle, so the first request after a pause is slow. Before interviews, use the uptime ping or a $5/month plan.
+## First-time setup
+
+### 1. Database (Neon)
+1. https://neon.tech → **Sign up** → *Continue with GitHub*.
+2. Create project: name `wealthlens`, Postgres 17, region **AWS Asia Pacific (Singapore)** → **Create**.
+3. On the dashboard click **Connect**, keep *Connection pooling* on, and **copy** the string
+   (`postgresql://…neon.tech/neondb?sslmode=require…`). You paste it in step 2; don't commit it anywhere.
+
+You do not need to seed it: on first start the API sees an empty database and loads 20 years of
+history itself (2–4 minutes). If Yahoo blocks the host, affected assets get labelled sample data.
+
+### 2. Backend (Render)
+1. https://dashboard.render.com → *GitHub* sign-in → allow access to the `wealthlens` repo.
+2. **New** → **Blueprint** → pick `Aliakhan786/wealthlens` → Render reads `render.yaml`.
+3. It asks for `DATABASE_URL`: paste the Neon string → **Deploy Blueprint**.
+4. Wait for *Live*, then open `https://wealthlens-api.onrender.com/health` (Render shows the exact URL
+   at the top of the service). `"db": true` means it is connected; `data_age_minutes` appears once the
+   first load finishes.
+
+### 3. Frontend (Vercel)
+1. https://vercel.com/new → *Continue with GitHub* → **Import** `wealthlens`.
+2. **Root Directory** → *Edit* → `frontend`. Framework preset: Next.js (auto).
+3. **Environment Variables**: `NEXT_PUBLIC_API_URL` = the Render URL from step 2 (no trailing slash).
+4. **Deploy**. Keep the project name `wealthlens` so the URL matches the API's CORS rule
+   (`wealthlens*.vercel.app`). If you use a custom domain, add it to `CORS_ORIGINS` on Render.
+
+## Redeploying
+- **Normal case:** `git push` to `main`. Render rebuilds the API and Vercel rebuilds the site automatically.
+- **Changed `NEXT_PUBLIC_API_URL`:** it is baked in at build time, so Vercel → project → *Deployments* →
+  ⋯ on the latest → **Redeploy**.
+- **Changed a Render env var:** Render redeploys on save; otherwise *Manual Deploy* → *Deploy latest commit*.
+- **Reload all data from scratch:** connect to Neon (SQL Editor) and run `TRUNCATE prices_daily;`, then
+  *Manual Deploy* on Render. The empty table triggers the full load again.
+
+## Free-tier behaviour
+- Render free services sleep after 15 min idle; the first request then takes ~1 min. The keep-warm
+  workflow pings `/health` every 10 min (750 free instance-hours/month covers one service running 24/7).
+  GitHub pauses scheduled workflows after 60 days without commits: re-enable it under *Actions*.
+- Because the service may sleep through the 18:30 / 23:30 IST jobs, the API runs a catch-up refresh on
+  start-up whenever the data is more than 20 hours old.
+- Neon free suspends compute when idle and wakes on the next query (a second or two).
+
+## Load testing the deployed API
+```bash
+python -m tests.load.bench --host https://wealthlens-api.onrender.com --users 200 --seconds 60
+```
+Temporarily set `RATE_LIMIT=100000/minute` on Render for the test and remove it afterwards. Free
+instances are 0.1 CPU, so report the numbers with that context.
 
 ## CI/CD
-`.github/workflows/ci.yml` runs on every push: ruff → pytest → offline AI eval → eslint, tsc, next build → Docker builds. Connect Vercel and Railway to the GitHub repo for automatic deploys on `main`.
+`.github/workflows/ci.yml` runs on every push: ruff → pytest → offline AI eval → eslint, tsc, next build → Docker builds.

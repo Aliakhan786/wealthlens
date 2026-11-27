@@ -31,8 +31,10 @@ if settings.sentry_dsn:
 
 def _bootstrap_data() -> None:
     """First run on a fresh machine: seed automatically in the background so the API is usable at once."""
+    from datetime import timedelta
+
     from pipeline.live import update_live_prices
-    from pipeline.load import database_is_empty, run_full_load
+    from pipeline.load import database_is_empty, last_refresh_age, run_daily_refresh, run_full_load
 
     if database_is_empty():
         log.info("Empty database — running initial data load in the background (1–3 min)…")
@@ -43,6 +45,16 @@ def _bootstrap_data() -> None:
             ingest_news()
         except Exception as e:
             log.warning("News ingestion skipped: %s", e)
+    else:
+        # Free hosts sleep when idle and miss the scheduled EOD jobs, so catch up on wake-up.
+        age = last_refresh_age()
+        if age is None or age > timedelta(hours=20):
+            log.info("Data is stale (%s) — running a catch-up refresh in the background", age)
+            try:
+                run_daily_refresh()
+                update_live_prices()
+            except Exception:
+                log.exception("Catch-up refresh failed")
 
 
 @asynccontextmanager
@@ -72,7 +84,8 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["GET", "POST"],
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_origin_regex=settings.cors_origin_regex,
+                   allow_methods=["GET", "POST"],
                    allow_headers=["*"], allow_credentials=False)
 
 

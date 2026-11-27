@@ -1,0 +1,24 @@
+# Render Blueprint for the WealthLens API (free plan).
+# Render dashboard → New → Blueprint → pick this repo. Values marked `sync: false` are asked for once.
+services:
+  - type: web
+    name: wealthlens-api
+    runtime: docker
+    plan: free
+    region: singapore          # closest free region to India
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true           # redeploys on every push to main
+    envVars:
+      - key: DATABASE_URL      # Neon / Supabase connection string (postgres://… is fine, it is normalised)
+        sync: false
+      - key: CORS_ORIGINS      # add a custom domain here if you ever use one (comma-separated)
+        value: https://wealthlens.vercel.app
+      - key: CORS_ORIGIN_REGEX # any wealthlens*.vercel.app URL, incl. preview deploys
+        value: ^https://wealthlens[a-z0-9-]*\.vercel\.app$
+      - key: ENVIRONMENT
+        value: production
+      - key: WEB_CONCURRENCY   # one worker: the scheduler runs in-process and free RAM is 512 MB
+        value: "1"
+      # Optional, add later under Environment: ANTHROPIC_API_KEY (without it the AI uses the offline agent).

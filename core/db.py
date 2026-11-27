@@ -37,7 +37,9 @@ if settings.is_sqlite:
         cur.close()
 else:
     # Connection pooling for Postgres (Supabase / Neon)
-    engine = create_engine(settings.database_url, pool_size=10, max_overflow=20, pool_pre_ping=True)
+    # prepare_threshold=None: server-side prepared statements break behind PgBouncer-style poolers (Neon, Supabase)
+    engine = create_engine(settings.database_url, pool_size=5, max_overflow=10, pool_pre_ping=True,
+                           pool_recycle=300, connect_args={"prepare_threshold": None})
 
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
