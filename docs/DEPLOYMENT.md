@@ -5,7 +5,6 @@
 | Database | **Neon** Postgres (free, no expiry) — Supabase also works | none; paste the connection string into Render |
 | Backend | **Render** free web service (Docker, Singapore) | [`render.yaml`](../render.yaml), [`Dockerfile`](../Dockerfile) |
 | Frontend | **Vercel** (Next.js) | root directory `frontend`, env `NEXT_PUBLIC_API_URL` |
-| Keep-warm | GitHub Actions ping every 10 min | [`.github/workflows/keepalive.yml`](../.github/workflows/keepalive.yml) |
 | Optional | Upstash Redis (`REDIS_URL`), Sentry (`SENTRY_DSN`), `ANTHROPIC_API_KEY` | add under Render → Environment |
 
 All three accounts can be created with **Sign in with GitHub**.
@@ -45,9 +44,8 @@ history itself (2–4 minutes). If Yahoo blocks the host, affected assets get la
   *Manual Deploy* on Render. The empty table triggers the full load again.
 
 ## Free-tier behaviour
-- Render free services sleep after 15 min idle; the first request then takes ~1 min. The keep-warm
-  workflow pings `/health` every 10 min (750 free instance-hours/month covers one service running 24/7).
-  GitHub pauses scheduled workflows after 60 days without commits: re-enable it under *Actions*.
+- Render free services sleep after 15 min idle; the first request then takes ~1 min. A free uptime
+  monitor pinging `/health` every 10 min keeps it awake (750 free instance-hours/month covers 24/7).
 - Because the service may sleep through the 18:30 / 23:30 IST jobs, the API runs a catch-up refresh on
   start-up whenever the data is more than 20 hours old.
 - Neon free suspends compute when idle and wakes on the next query (a second or two).
